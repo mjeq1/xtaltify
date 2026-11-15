@@ -1,0 +1,22 @@
+skills/
+node_modules/
+.next/
+out/
+*.log
+*.pid
+.zscripts/*.log
+.zscripts/*.pid
+*.tsbuildinfo
+next-env.d.ts
+.DS_Store
+.claude
+tool-results/
+
+# entorno local / sandbox — no subir
+.env*
+upload/
+download/
+.zscripts/
+Caddyfile
+scripts/*
+!scripts/dev-supervisor.sh
