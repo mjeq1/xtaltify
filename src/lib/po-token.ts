@@ -18,7 +18,13 @@ import {
   USER_AGENT,
   parseLooseJSON,
 } from "bgutils-js/utils";
-import { JSDOM } from "jsdom";
+
+/* NOTA: jsdom NO se importa aquí estáticamente. Su cadena de
+   subdependencias (html-encoding-sniffer → @exodus/bytes) mataba la
+   carga del grafo completo de @/lib/ytm en las lambdas de Vercel
+   (require() de un módulo ESM). Se carga en vivo en createMinter() y,
+   si el entorno no lo soporta, el fallo queda acotado a la minta de PO
+   tokens (que ya degrada devolviendo null). */
 
 const REQUEST_KEY = "O43z0dpjhgX20SCx4KAo";
 const TOKEN_TTL_MS = 6 * 60 * 60 * 1000;
@@ -27,6 +33,8 @@ let minterPromise: Promise<WebPoMinter> | null = null;
 const tokenCache = new Map<string, { token: string; expires: number }>();
 
 async function createMinter(): Promise<WebPoMinter> {
+  /* Carga diferida de jsdom: ver la nota de imports arriba. */
+  const { JSDOM } = await import("jsdom");
   const dom = new JSDOM("", {
     url: "https://www.youtube.com",
     referrer: "https://www.youtube.com/",
