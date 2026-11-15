@@ -14,7 +14,40 @@ export interface AlbumHint {
 }
 
 const MAX = 60;
-const hints = new Map<string, AlbumHint>();
+const STORE_KEY = "xt.album-hints";
+
+/** Carga los hints de sessionStorage: tras una recarga (o reconexión
+ *  HMR cuando muere el dev server) el Map en memoria renace vacío y
+ *  el usuario perdía la resolución por pista de los álbumes abiertos. */
+function loadHints(): Map<string, AlbumHint> {
+  const m = new Map<string, AlbumHint>();
+  if (typeof window === "undefined") return m;
+  try {
+    const raw = window.sessionStorage.getItem(STORE_KEY);
+    if (raw) {
+      for (const [id, hint] of JSON.parse(raw) as [string, AlbumHint][]) {
+        if (id && hint?.title) m.set(id, hint);
+      }
+    }
+  } catch {
+    /* sessionStorage no disponible o corrupto: arrancamos vacío */
+  }
+  return m;
+}
+
+function persistHints() {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(
+      STORE_KEY,
+      JSON.stringify([...hints.entries()])
+    );
+  } catch {
+    /* cuota llena u ocupado: no es fatal */
+  }
+}
+
+const hints = loadHints();
 
 /** Guarda la pista de un álbum justo antes de navegar a él. */
 export function rememberAlbumHint(id: string | undefined, hint: AlbumHint) {
@@ -24,6 +57,7 @@ export function rememberAlbumHint(id: string | undefined, hint: AlbumHint) {
     if (oldest !== undefined) hints.delete(oldest);
   }
   hints.set(id, hint);
+  persistHints();
 }
 
 export function getAlbumHint(id: string | undefined): AlbumHint | undefined {

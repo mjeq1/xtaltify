@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAlbumDetail, getArtistDetail, searchAll } from "@/lib/ytm";
+import {
+  getAlbumDetail,
+  getArtistDetail,
+  searchAlbumsByQuery,
+  searchAll,
+} from "@/lib/ytm";
+import type { Album } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -47,23 +53,39 @@ export async function GET(req: NextRequest) {
         ...(artist ? [artist] : []),
         ...(artist ? [name] : []),
       ];
+      /* Emparejamiento exacto de título con artista compatible: el
+         artista del resultado debe contener al buscado (o faltar). */
+      const matchAlbum = (albums: Album[]): Album | undefined =>
+        albums.find(
+          (a) =>
+            a.title.toLowerCase() === wantName &&
+            artist &&
+            a.artist &&
+            a.artist.toLowerCase().includes(wantArtist)
+        ) ??
+        albums.find(
+          (a) =>
+            a.title.toLowerCase() === wantName &&
+            (!artist ||
+              !a.artist ||
+              a.artist.toLowerCase().includes(wantArtist))
+        );
       for (const q of variants) {
+        /* Primero el filtro de álbumes de YTM: el álbum buscado es el
+           resultado principal y trae singles/EPs ("Una Velita") que
+           ni la discografía del artista ni los chips de las canciones
+           incluyen. */
+        try {
+          const direct = matchAlbum(await searchAlbumsByQuery(q));
+          if (direct?.id) {
+            mpreId = direct.id;
+            break;
+          }
+        } catch {
+          /* filtro de álbumes no disponible: seguimos con searchAll */
+        }
         const results = await searchAll(q);
-        const found =
-          results.albums.find(
-            (a) =>
-              a.title.toLowerCase() === wantName &&
-              artist &&
-              a.artist &&
-              a.artist.toLowerCase().includes(wantArtist)
-          ) ??
-          results.albums.find(
-            (a) =>
-              a.title.toLowerCase() === wantName &&
-              (!artist ||
-                !a.artist ||
-                a.artist.toLowerCase().includes(wantArtist))
-          );
+        const found = matchAlbum(results.albums);
         if (found?.id) {
           mpreId = found.id;
           break;

@@ -170,7 +170,8 @@ export function parseTrackItem(item: any): Track | null {
         !badges.has(p) &&
         !/^\d+:\d+$/.test(p) &&
         !/(views|plays|subscribers)$/i.test(p) &&
-        !/^\d+([.,]\d+)?[KMB]?$/i.test(p)
+        !/^\d+([.,]\d+)?[KMB]?$/i.test(p) &&
+        !/^(19|20)\d{2}$/.test(p) /* años: "Single • 2024" no trae artista */
     );
     if (named.length > 0) artistNames = [named.join(", ")];
   }
@@ -468,6 +469,58 @@ export async function searchAll(q: string): Promise<SearchResults> {
   return data;
 }
 
+/**
+ * Búsqueda con el filtro de álbumes de YTM — de verdad filtrada.
+ *
+ * OJO: youtubei.js 18 espera `{ type: 'album' }` (singular); el viejo
+ * `{ filter: 'albums' }` que usa searchItems se ignora silenciosamente
+ * y devuelve la búsqueda mixta sin filtrar. Aquí se pide el filtro
+ * real: el álbum buscado es el resultado principal (tarjeta destacada
+ * + estante de álbumes, incluidos singles y EPs como "Una Velita")
+ * que ni la discografía del artista ni los resultados mixtos traen.
+ */
+export async function searchAlbumsByQuery(q: string): Promise<Album[]> {
+  const yt = await getYt();
+  const res: any = await yt.music.search(q, { type: "album" });
+  const out: any[] = [];
+  for (const c of res?.contents ?? []) {
+    const cn = c?.constructor?.name;
+    if (cn === "MusicCardShelf") {
+      /* Tarjeta destacada: el álbum exacto buscado (synthesis como en
+         searchItems para que parseAlbumItem lo encuentre). */
+      const heroRun = c?.title?.runs?.[0];
+      const heroId = heroRun?.endpoint?.payload?.browseId;
+      if (typeof heroId === "string" && heroId.startsWith("MPRE")) {
+        out.unshift({
+          id: heroId,
+          title: c?.title,
+          subtitle: c?.subtitle,
+          thumbnail: c?.thumbnail,
+        });
+      }
+      const cardTitle = textOf(c?.title) || textOf(c?.header?.title);
+      const songTitles = new Set(
+        (c.contents ?? [])
+          .filter((i: any) => i?.item_type === "song" || i?.item_type === "video")
+          .map((i: any) =>
+            typeof i?.title === "string" ? i.title : textOf(i?.title)
+          )
+      );
+      const cardArtist =
+        cardTitle && !songTitles.has(cardTitle) ? cardTitle : "";
+      for (const item of c.contents ?? []) {
+        if (cardArtist) item.__cardArtist = cardArtist;
+        out.push(item);
+      }
+    } else if (cn === "MusicShelf" || cn === "MusicCarouselShelf") {
+      out.push(...(c.contents ?? []));
+    }
+  }
+  return dedupe(
+    out.map(parseAlbumItem).filter((a): a is Album => !!a)
+  ).slice(0, 20);
+}
+
 /* ------------------------------------------------------------------ */
 /* Home                                                                */
 /* ------------------------------------------------------------------ */
@@ -542,7 +595,10 @@ function flatNorm(s: string): string {
    muerto hasta el próximo reinicio del servidor: la instancia responde
    200 de nuevo a los segundos y el usuario reintenta al instante). */
 const olakCache = new Map<string, { v: string | null; t: number }>();
-const OLAK_FAIL_TTL_MS = 60_000;
+/* Un fallo transitorio de Piped no debe "secuestrar" el álbum un minuto
+   entero: los reintentos del usuario a los pocos segundos merecen otra
+   oportunidad real. */
+const OLAK_FAIL_TTL_MS = 5_000;
 
 /**
  * Traduce un ID de álbum OLAK5uy_ a su MPREb_ equivalente.
@@ -598,13 +654,22 @@ async function olakToMpre(olakId: string): Promise<string | null> {
         }
       }
 
-      /* 2) Búsqueda general con variantes. */
+      /* 2) Búsqueda general con variantes: primero el filtro de álbumes
+         (trae singles/EPs que la discografía no lista), luego la
+         búsqueda general de searchAll como respaldo. */
       const queries = [
         artist ? `${artist} ${name}` : "",
         artist ?? "",
         name,
       ].filter(Boolean);
       for (const q of queries) {
+        try {
+          const albums = await searchAlbumsByQuery(q);
+          const direct = albums.find((a) => flatNorm(a.title) === want);
+          if (direct?.id) return direct.id;
+        } catch {
+          /* filtro de álbumes no disponible: seguimos con searchAll */
+        }
         const results = await searchAll(q);
         const match = results.albums.find((a) => flatNorm(a.title) === want);
         if (match?.id) return match.id;
@@ -625,16 +690,47 @@ export async function getAlbumDetail(browseId: string): Promise<AlbumDetail | nu
   return cached(`album:${browseId}`, () => buildAlbumDetail(browseId));
 }
 
+/**
+ * Resuelve un OLAK5uy_ a su MPREb_ abriéndolo como playlist de YTM y
+ * tomando el chip de álbum de su primera pista. Vía directa y
+ * determinista: no depende de Piped (que flaquea intermitentemente y
+ * dejaba álbumes muertos hasta 60 s) ni del emparejamiento por nombre
+ * (que no encuentra singles/EPs como "Una Velita" porque la
+ * discografía de la página de artista solo lista álbumes).
+ */
+async function olakToMpreByChip(olakId: string): Promise<string | null> {
+  try {
+    const yt = await getYt();
+    const pl: any = await yt.music.getPlaylist(olakId);
+    const items: any[] = pl?.items ?? [];
+    for (const raw of items) {
+      const t = parseTrackItem(raw);
+      if (t?.albumId?.startsWith("MPRE")) return t.albumId;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 async function buildAlbumDetail(
   browseId: string
 ): Promise<AlbumDetail | null> {
   /* youtubei.js solo acepta MPREb_; los OLAK5uy_ (los que devuelve la
-     búsqueda vía Piped) se traducen: Piped revela el nombre del álbum
-     y con él se busca su equivalente MPREb_ en YTM. */
+     búsqueda vía Piped) se traducen. */
   if (/^OLAK5uy_/.test(browseId)) {
-    const mpre = await olakToMpre(browseId);
-    if (!mpre) return null;
-    browseId = mpre;
+    /* 1) Vía directa: abrir el OLAK como playlist y leer el chip
+         MPREb_ de su primera pista. */
+    const byChip = await olakToMpreByChip(browseId);
+    if (byChip) {
+      browseId = byChip;
+    } else {
+      /* 2) Respaldo: Piped revela el nombre del álbum y con él se
+           busca su equivalente MPREb_ en YTM. */
+      const mpre = await olakToMpre(browseId);
+      if (!mpre) return null;
+      browseId = mpre;
+    }
   }
   const yt = await getYt();
   const album: any = await yt.music.getAlbum(browseId);
@@ -644,13 +740,21 @@ async function buildAlbumDetail(
   const second = textOf(h.second_subtitle); // "20 songs • 1 hour, 6 minutes"
   const artwork = upscaleThumb(h.thumbnail?.contents?.at(-1)?.url);
 
-  const rawTracks = dedupe(
-    (album?.contents ?? []).map(parseTrackItem).filter(Boolean)
+  const rawTracks: Track[] = dedupe(
+    (album?.contents ?? [])
+      .map(parseTrackItem)
+      .filter((t): t is Track => !!t)
   );
   if (!title && rawTracks.length === 0) return null;
 
   const artist =
-    rawTracks[0]?.artist || subtitle.split(" • ").slice(1).join(" • ") || "";
+    rawTracks[0]?.artist ||
+    subtitle
+      .split(" • ")
+      .slice(1)
+      .filter((p) => !/^(19|20)\d{2}$/.test(p))
+      .join(" • ") ||
+    "";
   const albumMeta: Album = {
     id: browseId,
     title: title || "Álbum",
