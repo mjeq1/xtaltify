@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getArtistDetail } from "@/lib/ytm";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export async function GET(req: NextRequest) {
   const id = (req.nextUrl.searchParams.get("id") ?? "").trim();

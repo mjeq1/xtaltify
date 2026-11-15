@@ -8,6 +8,7 @@ import {
 import type { Album } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 /**
  * Resuelve un álbum por NOMBRE (+artista) y devuelve su detalle con la

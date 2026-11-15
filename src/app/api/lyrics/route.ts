@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 /**
  * Letras sincronizadas vía LRCLIB (lrclib.net, API pública sin clave).

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { squareCrop } from "@/lib/square-crop";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 /**
  * Proxy de imágenes same-origin.

@@ -2,9 +2,12 @@
   "name": "xtaltify",
   "version": "0.2.1",
   "private": true,
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "bash scripts/dev-supervisor.sh",
-    "build": "next build && cp -r .next/static .next/standalone/.next/ && cp -r public .next/standalone/",
+    "build": "bash scripts/build.sh",
     "start": "NODE_ENV=production node .next/standalone/server.js",
     "db:push": "echo '[db:push] sin base de datos (sin Prisma), omitiendo'",
     "lint": "next lint"

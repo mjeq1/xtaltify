@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveCover } from "@/lib/covers";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 /**
  * Portada cuadrada en alta resolución para una pista.

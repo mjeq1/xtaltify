@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { invalidateStream, resolveStreamUrl } from "@/lib/ytm";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
 const PASS_HEADERS = [
