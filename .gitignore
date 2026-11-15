@@ -21,3 +21,4 @@ Caddyfile
 scripts/*
 !scripts/dev-supervisor.sh
 !scripts/build.sh
+package-lock.json

@@ -734,10 +734,24 @@ async function fetchAlbumByHint(
     if (!detail?.tracks?.length) return null;
     return {
       ...detail,
-      album: { ...detail.album, id },
+      album: {
+        ...detail.album,
+        id,
+        /* El servidor devuelve el artistId CRUDO (UC…): sin el prefijo
+           ytmc:, la navegación a la página del artista caía en la fuente
+           equivocada y moría con "Ninguna fuente respondió". */
+        artistId:
+          detail.album.artistId && detail.album.artistId.startsWith("UC")
+            ? makeYtmId("artist", detail.album.artistId)
+            : detail.album.artistId,
+      },
       tracks: detail.tracks.map((t) => ({
         ...t,
         id: parseYtmId(t.id) ? t.id : makeYtmId("track", t.id),
+        artistId:
+          t.artistId && t.artistId.startsWith("UC")
+            ? makeYtmId("artist", t.artistId)
+            : t.artistId,
         albumId: t.albumId
           ? parseYtmId(t.albumId)
             ? t.albumId
@@ -774,7 +788,15 @@ export async function getAlbum(id: string, signal?: AbortSignal): Promise<AlbumD
     if (detail && detail.tracks?.length) {
       return {
         ...detail,
-        album: { ...detail.album, id: makeYtmId("album", ytm.raw) },
+        album: {
+          ...detail.album,
+          id: makeYtmId("album", ytm.raw),
+          /* artistId crudo UC… → ytmc:UC… (misma razón que el hint). */
+          artistId:
+            detail.album.artistId && detail.album.artistId.startsWith("UC")
+              ? makeYtmId("artist", detail.album.artistId)
+              : detail.album.artistId,
+        },
         tracks: detail.tracks.map((t) => ({
           ...t,
           id: makeYtmId("track", t.id),

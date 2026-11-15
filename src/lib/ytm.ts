@@ -747,7 +747,19 @@ async function buildAlbumDetail(
   );
   if (!title && rawTracks.length === 0) return null;
 
+  /* Artista CANÓNICO del álbum: el strapline del header trae el nombre
+     con su browseId UC… (MUSIC_PAGE_TYPE_ARTIST). Los singles cuyo único
+     ítem es el VÍDEO oficial (OMV) no traen artista ni en la fila ni en
+     el subtitle ("Single • 2024") — sin esto, album y pista quedaban con
+     artist "" y el reproductor mostraba el respaldo "YouTube Music". */
+  const strap = extractRuns({
+    flex_columns: [{ title: h.strapline_text_one }],
+  });
+  const strapArtist = strap.artists[0]?.name ?? "";
+  const strapArtistId = strap.artists[0]?.id;
+
   const artist =
+    strapArtist ||
     rawTracks[0]?.artist ||
     subtitle
       .split(" • ")
@@ -759,7 +771,7 @@ async function buildAlbumDetail(
     id: browseId,
     title: title || "Álbum",
     artist,
-    artistId: rawTracks[0]?.artistId,
+    artistId: strapArtistId ?? rawTracks[0]?.artistId,
     artwork: artwork || rawTracks[0]?.artwork || "",
     kind: subtitle.split(" • ")[0] || "Álbum",
     year: subtitle.match(YEAR_RE)?.[0],
@@ -770,6 +782,10 @@ async function buildAlbumDetail(
   const tracks: Track[] = rawTracks.map((t, i) => ({
     ...t,
     artist: t.artist || artist,
+    /* Pistas de singles/OMV sin artista propio heredan también el
+       artistId del strapline: así el nombre del artista del reproductor
+       navega a su página en vez de quedarse sin ID de catálogo. */
+    artistId: t.artistId ?? strapArtistId,
     album: t.album ?? albumMeta.title,
     albumId: t.albumId ?? browseId,
     /* La carátula del ÁLBUM (cuadrada, de la cabecera) va primero.
